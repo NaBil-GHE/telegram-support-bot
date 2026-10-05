@@ -78,6 +78,11 @@ bot.onText(/^\/about(?:@\w+)?$/, (msg) => {
   `, { parse_mode: 'Markdown' });
 });
 
+// عرض بيانات البوت التي يوفرها Telegram عبر التوكن
+bot.onText(/^\/(?:botinfo|info)(?:@\w+)?$/, (msg) => {
+  sendBotInfoMessage(msg.chat.id);
+});
+
 // معالجة الرسائل الواردة
 bot.on('message', (msg) => {
   try {
@@ -97,6 +102,11 @@ bot.on('message', (msg) => {
 
     if (text === 'حول البوت') {
       sendAboutMessage(chatId);
+      return;
+    }
+
+    if (text === 'معلومات البوت') {
+      sendBotInfoMessage(chatId);
       return;
     }
 
@@ -187,6 +197,34 @@ function sendAboutMessage(chatId) {
 *المطور:* @B_NBL
 *للتواصل:* t.me/B_NBL
   `, { parse_mode: 'Markdown' });
+}
+
+function sendBotInfoMessage(chatId) {
+  bot.getMe()
+    .then((botInfo) => {
+      const username = botInfo.username ? `@${botInfo.username}` : 'غير متوفر';
+      const botName = botInfo.first_name || 'غير متوفر';
+
+      bot.sendMessage(chatId, `
+🤖 *معلومات البوت*
+الاسم: ${botName}
+المعرّف: ${botInfo.id}
+اسم المستخدم: ${username}
+
+📌 *ماذا يفعل؟*
+يستقبل رسائل المستخدمين ويرسلها إلى الأدمن، ثم يوصّل رد الأدمن إلى المستخدم.
+
+الأوامر:
+/start - بدء الاستخدام
+/help - طريقة الاستخدام
+/about - معلومات المطور
+/botinfo - بيانات البوت من Telegram
+      `, { parse_mode: 'Markdown' });
+    })
+    .catch((error) => {
+      console.error('خطأ في جلب معلومات البوت:', error.message);
+      bot.sendMessage(chatId, 'تعذر جلب معلومات البوت حاليًا. حاول مرة أخرى.');
+    });
 }
 
 function sendStatsMessage(chatId) {

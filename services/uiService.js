@@ -58,7 +58,8 @@ function createWelcomeKeyboard() {
 function createUserMenuKeyboard() {
   return {
     keyboard: [
-      [{ text: 'المساعدة' }, { text: 'حول البوت' }]
+      [{ text: 'المساعدة' }, { text: 'حول البوت' }],
+      [{ text: 'معلومات البوت' }]
     ],
     resize_keyboard: true,
     is_persistent: true
@@ -72,7 +73,8 @@ function createUserMenuKeyboard() {
 function createAdminMenuKeyboard() {
   return {
     keyboard: [
-      [{ text: 'إدارة المستخدمين' }, { text: 'إحصائيات' }]
+      [{ text: 'إدارة المستخدمين' }, { text: 'إحصائيات' }],
+      [{ text: 'معلومات البوت' }]
     ],
     resize_keyboard: true,
     is_persistent: true
