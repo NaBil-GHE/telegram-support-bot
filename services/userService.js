@@ -262,6 +262,18 @@ function createUserService({ blockedUsersFile, usersFile = null, logger = consol
     return userProfiles.size;
   }
 
+  function getAllUserIds() {
+    return [...userProfiles.keys()];
+  }
+
+  function getAllUsersSnapshot() {
+    const snapshot = {};
+    for (const [id, profile] of userProfiles.entries()) {
+      snapshot[id] = { ...profile };
+    }
+    return snapshot;
+  }
+
   // تحميل البيانات عند التهيئة
   loadBlockedUsers();
   loadUserProfiles();
@@ -276,6 +288,8 @@ function createUserService({ blockedUsersFile, usersFile = null, logger = consol
     upsertUserProfile,
     getUserProfile,
     getUsersCount,
+    getAllUserIds,
+    getAllUsersSnapshot,
     saveBlockedUsers,
     saveUserProfiles,
     saveAll

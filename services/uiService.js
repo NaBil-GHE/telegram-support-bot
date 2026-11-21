@@ -60,8 +60,8 @@ function createCancelReplyKeyboard() {
 function createUserMenuKeyboard() {
   return {
     keyboard: [
-      [{ text: 'المساعدة' }, { text: 'حول البوت' }],
-      [{ text: 'معلومات البوت' }]
+      [{ text: 'الأسئلة الشائعة' }, { text: 'المساعدة' }],
+      [{ text: 'حول البوت' }, { text: 'معلومات البوت' }]
     ],
     resize_keyboard: true,
     is_persistent: true
@@ -135,6 +135,35 @@ function createBlockedUsersKeyboard(blockedUsers, getUserProfile = () => null) {
   return { inline_keyboard: rows };
 }
 
+/**
+ * إنشاء لوحة الأسئلة الشائعة للمستخدمين
+ * @param {Array<{ id: string, question: string, answer: string }>} faqs
+ * @returns {Object}
+ */
+function createFaqKeyboard(faqs) {
+  return {
+    inline_keyboard: faqs.map((faq) => [
+      { text: `❓ ${faq.question}`, callback_data: `faq_${faq.id}` }
+    ])
+  };
+}
+
+/**
+ * إنشاء أزرار تأكيد البث الجماعي للأدمن
+ * @param {number} recipientCount
+ * @returns {Object}
+ */
+function createBroadcastConfirmKeyboard(recipientCount) {
+  return {
+    inline_keyboard: [
+      [
+        { text: `✅ تأكيد الإرسال (${recipientCount})`, callback_data: 'confirm_broadcast' },
+        { text: '❌ إلغاء', callback_data: 'cancel_broadcast' }
+      ]
+    ]
+  };
+}
+
 module.exports = {
   createAdminKeyboard,
   createCancelReplyKeyboard,
@@ -142,5 +171,7 @@ module.exports = {
   createAdminMenuKeyboard,
   createUserManagementKeyboard,
   createQuickRepliesKeyboard,
+  createFaqKeyboard,
+  createBroadcastConfirmKeyboard,
   createBlockedUsersKeyboard
 };

@@ -37,7 +37,8 @@ function createMessageHandler(ctx) {
     state,
     safeSendMessage,
     sendBotInfoMessage,
-    sendStatsMessage
+    sendStatsMessage,
+    sendFaqMessage
   } = ctx;
 
   async function sendReplyToUser(adminChatId, targetUserId, msg) {
@@ -191,6 +192,11 @@ function createMessageHandler(ctx) {
       }
 
       // معالجة أزرار القائمة الثابتة
+      if (text === 'الأسئلة الشائعة' && sendFaqMessage) {
+        await sendFaqMessage(chatId);
+        return;
+      }
+
       if (text === 'المساعدة') {
         await safeSendMessage(chatId, formatters.formatHelpMessage(isAdmin), {
           parse_mode: 'HTML'

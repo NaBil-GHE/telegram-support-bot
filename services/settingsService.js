@@ -28,6 +28,24 @@ const DEFAULT_QUICK_REPLIES = [
   }
 ];
 
+const DEFAULT_FAQS = [
+  {
+    id: 'how_to_contact',
+    question: 'كيف أتواصل مع الدعم الفني؟',
+    answer: 'فقط أرسل رسالتك هنا مباشرة (نص، صورة، ملف أو رسالة صوتية) وستصل فوراً لفريق الإدارة.'
+  },
+  {
+    id: 'response_time',
+    question: 'كم يستغرق الرد على رسالتي؟',
+    answer: 'نرد عادةً في أقرب وقت ممكن خلال أوقات العمل، وسيصلك الرد مباشرة في هذه المحادثة.'
+  },
+  {
+    id: 'media_support',
+    question: 'هل يمكنني إرسال صور أو ملفات؟',
+    answer: 'نعم، يدعم البوت إرسال الصور والفيديوهات والملفات والرسائل الصوتية مع إمكانية إضافة شرح مرفق.'
+  }
+];
+
 function writeJsonAtomic(filePath, data) {
   const dirPath = path.dirname(filePath);
   if (!fs.existsSync(dirPath)) {
@@ -46,7 +64,8 @@ function createSettingsService({ settingsFile, logger = console }) {
   const settings = {
     awayMode: false,
     awayMessage: DEFAULT_AWAY_MESSAGE,
-    quickReplies: DEFAULT_QUICK_REPLIES.map((item) => ({ ...item }))
+    quickReplies: DEFAULT_QUICK_REPLIES.map((item) => ({ ...item })),
+    faqs: DEFAULT_FAQS.map((item) => ({ ...item }))
   };
 
   function load() {
@@ -76,6 +95,16 @@ function createSettingsService({ settingsFile, logger = console }) {
             text: item.text.trim()
           }))
           .filter((item) => item.id && item.title && item.text);
+      }
+      if (Array.isArray(parsed.faqs)) {
+        settings.faqs = parsed.faqs
+          .filter((item) => item && typeof item.id === 'string' && typeof item.question === 'string' && typeof item.answer === 'string')
+          .map((item) => ({
+            id: item.id.trim(),
+            question: item.question.trim(),
+            answer: item.answer.trim()
+          }))
+          .filter((item) => item.id && item.question && item.answer);
       }
     } catch (error) {
       logger.error('خطأ في تحميل إعدادات البوت:', error.message);
@@ -143,11 +172,20 @@ function createSettingsService({ settingsFile, logger = console }) {
     return true;
   }
 
+  function getFaqs() {
+    return settings.faqs.map((item) => ({ ...item }));
+  }
+
+  function getFaqById(id) {
+    return settings.faqs.find((item) => item.id === id) || null;
+  }
+
   function getSnapshot() {
     return {
       awayMode: settings.awayMode,
       awayMessage: settings.awayMessage,
-      quickReplies: getQuickReplies()
+      quickReplies: getQuickReplies(),
+      faqs: getFaqs()
     };
   }
 
@@ -162,6 +200,8 @@ function createSettingsService({ settingsFile, logger = console }) {
     getQuickReplyById,
     addQuickReply,
     removeQuickReply,
+    getFaqs,
+    getFaqById,
     getSnapshot,
     save
   };
@@ -170,5 +210,6 @@ function createSettingsService({ settingsFile, logger = console }) {
 module.exports = {
   createSettingsService,
   DEFAULT_AWAY_MESSAGE,
-  DEFAULT_QUICK_REPLIES
+  DEFAULT_QUICK_REPLIES,
+  DEFAULT_FAQS
 };

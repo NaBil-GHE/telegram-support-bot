@@ -11,6 +11,7 @@ function createCallbackHandler(ctx) {
     config,
     userService,
     settingsService,
+    broadcastService,
     uiService,
     stats,
     state,
@@ -70,6 +71,20 @@ function createCallbackHandler(ctx) {
         parse_mode: 'HTML'
       });
       return;
+    }
+
+    const faqMatch = /^faq_([a-zA-Z0-9_-]+)$/.exec(action || '');
+    if (faqMatch && settingsService) {
+      const faq = settingsService.getFaqById(faqMatch[1]);
+      if (faq) {
+        await safeAnswerCallbackQuery(queryId, { text: 'الأسئلة الشائعة' });
+        await safeSendMessage(
+          chatId,
+          `❓ <b>${formatters.escapeHtml(faq.question)}</b>\n\n${formatters.escapeHtml(faq.answer)}`,
+          { parse_mode: 'HTML' }
+        );
+        return;
+      }
     }
 
     await safeAnswerCallbackQuery(queryId);
@@ -219,6 +234,71 @@ function createCallbackHandler(ctx) {
     }
 
     // أزرار عامة للأدمن
+    const adminFaqMatch = /^faq_([a-zA-Z0-9_-]+)$/.exec(action);
+    if (adminFaqMatch && settingsService) {
+      const faq = settingsService.getFaqById(adminFaqMatch[1]);
+      if (faq) {
+        await safeAnswerCallbackQuery(queryId, { text: 'الأسئلة الشائعة' });
+        await safeSendMessage(
+          chatId,
+          `❓ <b>${formatters.escapeHtml(faq.question)}</b>\n\n${formatters.escapeHtml(faq.answer)}`,
+          { parse_mode: 'HTML' }
+        );
+        return;
+      }
+    }
+
+    if (action === 'confirm_broadcast' && broadcastService) {
+      const draft = state.getPendingBroadcast?.(chatId);
+      if (!draft) {
+        await safeAnswerCallbackQuery(queryId, {
+          text: 'لا يوجد بث جماعي بانتظار التأكيد',
+          show_alert: true
+        });
+        return;
+      }
+
+      state.clearPendingBroadcast(chatId);
+      const targetUserIds = userService
+        .getAllUserIds()
+        .filter((id) => !userService.isUserBlocked(id) && !isAdminUser(id));
+
+      await safeAnswerCallbackQuery(queryId, { text: 'جارٍ إرسال البث الجماعي...' });
+      await safeSendMessage(chatId, `📢 جارٍ إرسال البث إلى <b>${targetUserIds.length}</b> مستخدم...`, {
+        parse_mode: 'HTML'
+      });
+
+      const report = await broadcastService.sendBroadcast({
+        bot,
+        targetUserIds,
+        messageText: draft
+      });
+
+      if (stats) stats.messagesSent += report.sent;
+
+      await safeSendMessage(
+        chatId,
+        `✅ <b>اكتمل البث الجماعي</b>\n` +
+          `👥 المستهدفون: <b>${report.total}</b>\n` +
+          `📤 تم الإرسال: <b>${report.sent}</b>\n` +
+          `❌ فشل الإرسال: <b>${report.failed}</b>\n` +
+          `🚫 حظروا البوت: <b>${report.blockedByUser}</b>`,
+        { parse_mode: 'HTML' }
+      );
+      return;
+    }
+
+    if (action === 'cancel_broadcast') {
+      if (state.getPendingBroadcast?.(chatId)) {
+        state.clearPendingBroadcast(chatId);
+        await safeSendMessage(chatId, '❌ تم إلغاء البث الجماعي.');
+        await safeAnswerCallbackQuery(queryId, { text: 'تم إلغاء البث' });
+      } else {
+        await safeAnswerCallbackQuery(queryId, { text: 'لا يوجد بث قيد الانتظار' });
+      }
+      return;
+    }
+
     if (action === 'cancel_reply') {
       if (state.getReplyTarget(chatId)) {
         state.clearReplyTarget(chatId);

@@ -45,7 +45,7 @@ function formatUptime(startTime, now = new Date()) {
  */
 function formatHelpMessage(isAdmin = false) {
   const adminCommands = isAdmin
-    ? `\n\n🔐 <b>أوامر الإدارة</b>\n/stats - عرض إحصائيات البوت\n/blocked - عرض قائمة المحظورين\n/away - تفعيل أو إيقاف وضع الغياب\n/templates - إدارة الردود الجاهزة\n/cancel - إلغاء وضع الرد الحالي\n\n💡 <i>تلميح: يمكنك أيضاً الرد مباشرة (Reply) على أي رسالة واردة من مستخدم لإرسال الرد إليه فوراً.</i>`
+    ? `\n\n🔐 <b>أوامر الإدارة</b>\n/stats - عرض إحصائيات البوت\n/blocked - عرض قائمة المحظورين\n/broadcast - إرسال بث جماعي للمستخدمين\n/away - تفعيل أو إيقاف وضع الغياب\n/templates - إدارة الردود الجاهزة\n/cancel - إلغاء وضع الرد الحالي\n\n💡 <i>تلميح: يمكنك أيضاً الرد مباشرة (Reply) على أي رسالة واردة من مستخدم لإرسال الرد إليه فوراً.</i>`
     : '';
 
   return (
@@ -54,6 +54,7 @@ function formatHelpMessage(isAdmin = false) {
     `- ستتلقى رد الإدارة مباشرة عبر هذا البوت\n\n` +
     `🛠 <b>الأوامر المتاحة</b>\n` +
     `/start - بدء استخدام البوت\n` +
+    `/faq - الأسئلة الشائعة\n` +
     `/help - عرض هذه المساعدة\n` +
     `/about - حول البوت\n` +
     `/botinfo - معلومات البوت` +

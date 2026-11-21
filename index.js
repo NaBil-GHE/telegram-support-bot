@@ -7,6 +7,7 @@ const express = require('express');
 const config = require('./config');
 const { createUserService } = require('./services/userService');
 const { createSettingsService } = require('./services/settingsService');
+const broadcastService = require('./services/broadcastService');
 const uiService = require('./services/uiService');
 const formatters = require('./utils/formatters');
 const { createRateLimiter } = require('./utils/rateLimiter');
@@ -35,6 +36,7 @@ const stats = {
 const MAX_TRACKED_MESSAGES = 1000;
 const state = {
   replyTargetsByAdmin: new Map(),
+  pendingBroadcastsByAdmin: new Map(),
   adminMessageUserMap: new Map(),
   trackAdminMessage(adminChatId, messageId, userId) {
     const key = `${adminChatId}:${messageId}`;
@@ -55,6 +57,15 @@ const state = {
   },
   clearReplyTarget(adminChatId) {
     this.replyTargetsByAdmin.delete(adminChatId);
+  },
+  setPendingBroadcast(adminChatId, text) {
+    this.pendingBroadcastsByAdmin.set(adminChatId, text);
+  },
+  getPendingBroadcast(adminChatId) {
+    return this.pendingBroadcastsByAdmin.get(adminChatId) || null;
+  },
+  clearPendingBroadcast(adminChatId) {
+    this.pendingBroadcastsByAdmin.delete(adminChatId);
   }
 };
 
@@ -126,11 +137,25 @@ async function sendBlockedListMessage(chatId) {
   );
 }
 
+async function sendFaqMessage(chatId) {
+  const faqs = settingsService.getFaqs();
+  if (!faqs.length) {
+    await safeSendMessage(chatId, 'لا توجد أسئلة شائعة مضافة حالياً.');
+    return;
+  }
+
+  await safeSendMessage(chatId, '❓ <b>الأسئلة الشائعة</b>\nاختر سؤالاً لعرض الإجابة:', {
+    parse_mode: 'HTML',
+    reply_markup: uiService.createFaqKeyboard(faqs)
+  });
+}
+
 const ctx = {
   bot,
   config,
   userService,
   settingsService,
+  broadcastService,
   uiService,
   rateLimiter,
   stats,
@@ -139,13 +164,15 @@ const ctx = {
   safeAnswerCallbackQuery,
   sendBotInfoMessage,
   sendStatsMessage,
-  sendBlockedListMessage
+  sendBlockedListMessage,
+  sendFaqMessage
 };
 
 // تسجيل الأوامر في واجهة تليغرام
 bot
   .setMyCommands([
     { command: 'start', description: 'بدء استخدام البوت' },
+    { command: 'faq', description: 'الأسئلة الشائعة' },
     { command: 'help', description: 'طريقة الاستخدام والأوامر' },
     { command: 'about', description: 'حول البوت والمطور' },
     { command: 'botinfo', description: 'معلومات البوت من Telegram' }
@@ -174,6 +201,46 @@ bot.onText(/^\/start(?:@\w+)?$/, async (msg) => {
   await safeSendMessage(chatId, config.messages.welcome, {
     reply_markup: uiService.createUserMenuKeyboard()
   });
+});
+
+// معالجة أمر /faq
+bot.onText(/^\/faq(?:@\w+)?$/, async (msg) => {
+  if (msg.chat?.type !== 'private') return;
+  await sendFaqMessage(msg.chat.id);
+});
+
+// معالجة أمر /broadcast للأدمن مع خطوة تأكيد
+bot.onText(/^\/broadcast(?:@\w+)?(?:\s+([\s\S]+))?$/, async (msg, match) => {
+  if (msg.chat?.type !== 'private' || !config.isAdmin(msg.chat.id)) return;
+  const text = (match?.[1] || '').trim();
+  if (!text) {
+    await safeSendMessage(
+      msg.chat.id,
+      'الصيغة الصحيحة: <code>/broadcast نص الإشعار المراد إرساله للجميع</code>',
+      { parse_mode: 'HTML' }
+    );
+    return;
+  }
+
+  const targetCount = userService
+    .getAllUserIds()
+    .filter((id) => !userService.isUserBlocked(id) && !config.isAdmin(id)).length;
+
+  if (targetCount === 0) {
+    await safeSendMessage(msg.chat.id, 'لا يوجد مستخدمون مسجلون لإرسال البث إليهم حالياً.');
+    return;
+  }
+
+  state.setPendingBroadcast(msg.chat.id, text);
+  await safeSendMessage(
+    msg.chat.id,
+    `📢 <b>معاينة البث الجماعي</b>\n\n${formatters.escapeHtml(text)}\n\n` +
+      `سيتم الإرسال إلى <b>${targetCount}</b> مستخدم (غير محظورين). هل تريد المتابعة؟`,
+    {
+      parse_mode: 'HTML',
+      reply_markup: uiService.createBroadcastConfirmKeyboard(targetCount)
+    }
+  );
 });
 
 // معالجة أمر /help
