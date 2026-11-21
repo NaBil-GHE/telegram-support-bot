@@ -78,17 +78,21 @@ function createMessageHandler(ctx) {
 
     // 1) التحقق من الرد المباشر (Native Telegram Reply) على رسالة مستخدم
     const repliedMsgId = msg.reply_to_message?.message_id;
-    if (repliedMsgId && state.adminMessageUserMap.has(repliedMsgId)) {
-      const targetUserId = state.adminMessageUserMap.get(repliedMsgId);
-      await sendReplyToUser(chatId, targetUserId, msg);
+    const nativeTargetUserId = repliedMsgId
+      ? state.getTrackedUserForAdminMessage(chatId, repliedMsgId)
+      : null;
+
+    if (nativeTargetUserId) {
+      await sendReplyToUser(chatId, nativeTargetUserId, msg);
       return;
     }
 
     // 2) التحقق مما إذا كان الأدمن في وضع انتظار الرد عبر زر "رد عليه"
-    if (state.waitingForReply && state.replyToUserId) {
-      const sent = await sendReplyToUser(chatId, state.replyToUserId, msg);
+    const pendingTargetUserId = state.getReplyTarget(chatId);
+    if (pendingTargetUserId) {
+      const sent = await sendReplyToUser(chatId, pendingTargetUserId, msg);
       if (sent) {
-        state.resetReplyState();
+        state.clearReplyTarget(chatId);
       }
       return;
     }
@@ -132,25 +136,28 @@ function createMessageHandler(ctx) {
     const adminMessage = formatters.formatAdminIncomingMessage(userInfo, text, isMedia);
     const username = userInfo.username !== 'غير متوفر' ? userInfo.username : null;
     const isBlocked = userService.isUserBlocked(userId);
+    const targetAdmins = config.adminIds?.length ? config.adminIds : [config.adminId];
 
-    const sentHeader = await safeSendMessage(config.adminId, adminMessage, {
-      parse_mode: 'HTML',
-      reply_markup: uiService.createAdminKeyboard(userId, username, isBlocked)
-    });
+    // إرسال الرسالة لجميع الأدمنز المهيّئين
+    for (const adminChatId of targetAdmins) {
+      const sentHeader = await safeSendMessage(adminChatId, adminMessage, {
+        parse_mode: 'HTML',
+        reply_markup: uiService.createAdminKeyboard(userId, username, isBlocked)
+      });
 
-    if (sentHeader?.message_id) {
-      state.trackAdminMessage(sentHeader.message_id, userId);
-    }
+      if (sentHeader?.message_id) {
+        state.trackAdminMessage(adminChatId, sentHeader.message_id, userId);
+      }
 
-    // تمرير الوسائط المرفقة للأدمن
-    if (isMedia) {
-      try {
-        const forwarded = await bot.forwardMessage(config.adminId, chatId, msg.message_id);
-        if (forwarded?.message_id) {
-          state.trackAdminMessage(forwarded.message_id, userId);
+      if (isMedia) {
+        try {
+          const forwarded = await bot.forwardMessage(adminChatId, chatId, msg.message_id);
+          if (forwarded?.message_id) {
+            state.trackAdminMessage(adminChatId, forwarded.message_id, userId);
+          }
+        } catch (error) {
+          console.error(`خطأ في تمرير وسائط المستخدم للأدمن (${adminChatId}):`, error.message);
         }
-      } catch (error) {
-        console.error('خطأ في تمرير وسائط المستخدم:', error.message);
       }
     }
 
@@ -171,7 +178,7 @@ function createMessageHandler(ctx) {
 
       const chatId = msg.chat.id;
       const text = msg.text || '';
-      const isAdmin = chatId === config.adminId;
+      const isAdmin = config.isAdmin ? config.isAdmin(chatId) : chatId === config.adminId;
       const userInfo = userService.getUserInfo(msg);
 
       if (!userInfo) {

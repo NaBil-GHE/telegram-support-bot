@@ -18,6 +18,10 @@ function createCallbackHandler(ctx) {
     sendBlockedListMessage
   } = ctx;
 
+  function isAdminUser(userId) {
+    return config.isAdmin ? config.isAdmin(userId) : userId === config.adminId;
+  }
+
   async function refreshAdminMessageKeyboard(msg, userId) {
     if (!msg?.chat?.id || !msg?.message_id) {
       return;
@@ -95,8 +99,7 @@ function createCallbackHandler(ctx) {
       }
 
       if (command === 'reply') {
-        state.waitingForReply = true;
-        state.replyToUserId = numericUserId;
+        state.setReplyTarget(chatId, numericUserId);
         const profile = userService.getUserProfile(numericUserId);
         const label = profile?.displayName
           ? `${formatters.escapeHtml(profile.displayName)} (<code>${numericUserId}</code>)`
@@ -115,9 +118,9 @@ function createCallbackHandler(ctx) {
       }
 
       if (command === 'block') {
-        if (numericUserId === config.adminId) {
+        if (isAdminUser(numericUserId)) {
           await safeAnswerCallbackQuery(queryId, {
-            text: 'لا يمكنك حظر حساب الأدمن!',
+            text: 'لا يمكنك حظر حساب أدمن!',
             show_alert: true
           });
           return;
@@ -163,8 +166,8 @@ function createCallbackHandler(ctx) {
 
     // أزرار عامة للأدمن
     if (action === 'cancel_reply') {
-      if (state.waitingForReply) {
-        state.resetReplyState();
+      if (state.getReplyTarget(chatId)) {
+        state.clearReplyTarget(chatId);
         await safeSendMessage(chatId, config.messages.replyCancelled);
         await safeAnswerCallbackQuery(queryId, { text: 'تم إلغاء الرد' });
       } else {
@@ -208,7 +211,7 @@ function createCallbackHandler(ctx) {
   return async function onCallbackQuery(callbackQuery) {
     try {
       const senderId = callbackQuery?.from?.id;
-      if (senderId !== config.adminId) {
+      if (!isAdminUser(senderId)) {
         await handleUserCallback(callbackQuery);
         return;
       }

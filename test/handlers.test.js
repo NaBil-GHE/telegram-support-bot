@@ -9,7 +9,7 @@ const { createRateLimiter } = require('../utils/rateLimiter');
 const { createMessageHandler } = require('../handlers/messageHandler');
 const { createCallbackHandler } = require('../handlers/callbackHandler');
 
-function createTestContext() {
+function createTestContext({ adminIds = [999] } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-bot-handler-'));
   const sentMessages = [];
   const copiedMessages = [];
@@ -38,8 +38,11 @@ function createTestContext() {
     async editMessageReplyMarkup() {}
   };
 
+  const adminSet = new Set(adminIds);
   const config = {
-    adminId: 999,
+    adminId: adminIds[0],
+    adminIds,
+    isAdmin: (id) => adminSet.has(Number(id)),
     version: '1.2.0',
     messages: {
       messageSent: 'sent-ack',
@@ -59,15 +62,22 @@ function createTestContext() {
   });
 
   const state = {
-    waitingForReply: false,
-    replyToUserId: null,
+    replyTargetsByAdmin: new Map(),
     adminMessageUserMap: new Map(),
-    trackAdminMessage(messageId, userId) {
-      this.adminMessageUserMap.set(messageId, userId);
+    trackAdminMessage(adminChatId, messageId, userId) {
+      this.adminMessageUserMap.set(`${adminChatId}:${messageId}`, userId);
     },
-    resetReplyState() {
-      this.waitingForReply = false;
-      this.replyToUserId = null;
+    getTrackedUserForAdminMessage(adminChatId, messageId) {
+      return this.adminMessageUserMap.get(`${adminChatId}:${messageId}`) || null;
+    },
+    setReplyTarget(adminChatId, userId) {
+      this.replyTargetsByAdmin.set(adminChatId, userId);
+    },
+    getReplyTarget(adminChatId) {
+      return this.replyTargetsByAdmin.get(adminChatId) || null;
+    },
+    clearReplyTarget(adminChatId) {
+      this.replyTargetsByAdmin.delete(adminChatId);
     }
   };
 
@@ -78,7 +88,7 @@ function createTestContext() {
     config,
     userService,
     uiService,
-    rateLimiter: createRateLimiter({ maxMessages: 2, windowMs: 10000 }),
+    rateLimiter: createRateLimiter({ maxMessages: 5, windowMs: 10000 }),
     stats,
     state,
     safeSendMessage: (chatId, text, options) => bot.sendMessage(chatId, text, options),
@@ -110,14 +120,12 @@ test('user message forwards to admin and supports native admin reply', async () 
       text: 'مرحباً بالدعم'
     });
 
-    // المستخدم تلقى التأكيد والأدمن تلقى الرسالة
     assert.equal(env.sentMessages.length, 2);
     assert.equal(env.sentMessages[0].chatId, 500);
     assert.equal(env.sentMessages[1].chatId, 999);
     const adminMsgId = env.sentMessages[1].id;
-    assert.equal(env.ctx.state.adminMessageUserMap.get(adminMsgId), 500);
+    assert.equal(env.ctx.state.getTrackedUserForAdminMessage(999, adminMsgId), 500);
 
-    // رد مباشر (Native Reply) من الأدمن
     await onMessage({
       message_id: 2,
       chat: { id: 999, type: 'private' },
@@ -135,12 +143,47 @@ test('user message forwards to admin and supports native admin reply', async () 
   }
 });
 
+test('multi-admin fan-out and independent reply targets work cleanly', async () => {
+  const env = createTestContext({ adminIds: [999, 888] });
+  try {
+    const onMessage = createMessageHandler(env.ctx);
+    const onCallback = createCallbackHandler(env.ctx);
+
+    await onMessage({
+      message_id: 1,
+      chat: { id: 500, type: 'private' },
+      from: { id: 500, username: 'alice', first_name: 'Alice' },
+      text: 'مساعدة'
+    });
+
+    // كلا الأدمنين يستلمان الرسالة
+    const adminChats = env.sentMessages.filter((m) => m.chatId !== 500).map((m) => m.chatId);
+    assert.deepEqual(adminChats, [999, 888]);
+
+    // الأدمن الأول لا يمكنه حظر الأدمن الثاني
+    await onCallback({
+      id: 'q-block-admin',
+      from: { id: 999 },
+      data: 'block_888',
+      message: { chat: { id: 999 }, message_id: 10 }
+    });
+    assert.equal(env.ctx.userService.isUserBlocked(888), false);
+
+    // حالات رد مستقلة لكل أدمن
+    env.ctx.state.setReplyTarget(999, 500);
+    env.ctx.state.setReplyTarget(888, 600);
+    assert.equal(env.ctx.state.getReplyTarget(999), 500);
+    assert.equal(env.ctx.state.getReplyTarget(888), 600);
+  } finally {
+    env.cleanup();
+  }
+});
+
 test('admin callback supports reply + cancel and blocks self-blocking', async () => {
   const env = createTestContext();
   try {
     const onCallback = createCallbackHandler(env.ctx);
 
-    // محاولة حظر الأدمن نفسه
     await onCallback({
       id: 'q1',
       from: { id: 999 },
@@ -149,15 +192,13 @@ test('admin callback supports reply + cancel and blocks self-blocking', async ()
     });
     assert.equal(env.ctx.userService.isUserBlocked(999), false);
 
-    // تفعيل وضع الرد ثم إلغاؤه
     await onCallback({
       id: 'q2',
       from: { id: 999 },
       data: 'reply_500',
       message: { chat: { id: 999 }, message_id: 11 }
     });
-    assert.equal(env.ctx.state.waitingForReply, true);
-    assert.equal(env.ctx.state.replyToUserId, 500);
+    assert.equal(env.ctx.state.getReplyTarget(999), 500);
 
     await onCallback({
       id: 'q3',
@@ -165,8 +206,7 @@ test('admin callback supports reply + cancel and blocks self-blocking', async ()
       data: 'cancel_reply',
       message: { chat: { id: 999 }, message_id: 12 }
     });
-    assert.equal(env.ctx.state.waitingForReply, false);
-    assert.equal(env.ctx.state.replyToUserId, null);
+    assert.equal(env.ctx.state.getReplyTarget(999), null);
   } finally {
     env.cleanup();
   }
@@ -176,8 +216,7 @@ test('admin can reply with media via copyMessage', async () => {
   const env = createTestContext();
   try {
     const onMessage = createMessageHandler(env.ctx);
-    env.ctx.state.waitingForReply = true;
-    env.ctx.state.replyToUserId = 500;
+    env.ctx.state.setReplyTarget(999, 500);
 
     await onMessage({
       message_id: 77,
@@ -192,7 +231,7 @@ test('admin can reply with media via copyMessage', async () => {
       fromChatId: 999,
       messageId: 77
     });
-    assert.equal(env.ctx.state.waitingForReply, false);
+    assert.equal(env.ctx.state.getReplyTarget(999), null);
   } finally {
     env.cleanup();
   }

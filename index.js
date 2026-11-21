@@ -27,22 +27,30 @@ const stats = {
   startTime: new Date()
 };
 
-// حالة المحادثة والردود للأدمن
-const MAX_TRACKED_MESSAGES = 500;
+// حالة المحادثة والردود لكل أدمن بشكل مستقل
+const MAX_TRACKED_MESSAGES = 1000;
 const state = {
-  waitingForReply: false,
-  replyToUserId: null,
+  replyTargetsByAdmin: new Map(),
   adminMessageUserMap: new Map(),
-  trackAdminMessage(messageId, userId) {
-    this.adminMessageUserMap.set(messageId, userId);
+  trackAdminMessage(adminChatId, messageId, userId) {
+    const key = `${adminChatId}:${messageId}`;
+    this.adminMessageUserMap.set(key, userId);
     if (this.adminMessageUserMap.size > MAX_TRACKED_MESSAGES) {
       const oldestKey = this.adminMessageUserMap.keys().next().value;
       this.adminMessageUserMap.delete(oldestKey);
     }
   },
-  resetReplyState() {
-    this.waitingForReply = false;
-    this.replyToUserId = null;
+  getTrackedUserForAdminMessage(adminChatId, messageId) {
+    return this.adminMessageUserMap.get(`${adminChatId}:${messageId}`) || null;
+  },
+  setReplyTarget(adminChatId, userId) {
+    this.replyTargetsByAdmin.set(adminChatId, userId);
+  },
+  getReplyTarget(adminChatId) {
+    return this.replyTargetsByAdmin.get(adminChatId) || null;
+  },
+  clearReplyTarget(adminChatId) {
+    this.replyTargetsByAdmin.delete(adminChatId);
   }
 };
 
@@ -146,7 +154,7 @@ bot.onText(/^\/start(?:@\w+)?$/, async (msg) => {
   if (msg.chat?.type !== 'private') return;
   const chatId = msg.chat.id;
 
-  if (chatId === config.adminId) {
+  if (config.isAdmin(chatId)) {
     await safeSendMessage(chatId, config.messages.adminWelcome, {
       reply_markup: uiService.createAdminMenuKeyboard()
     });
@@ -166,7 +174,7 @@ bot.onText(/^\/start(?:@\w+)?$/, async (msg) => {
 // معالجة أمر /help
 bot.onText(/^\/help(?:@\w+)?$/, async (msg) => {
   if (msg.chat?.type !== 'private') return;
-  const isAdmin = msg.chat.id === config.adminId;
+  const isAdmin = config.isAdmin(msg.chat.id);
   await safeSendMessage(msg.chat.id, formatters.formatHelpMessage(isAdmin), {
     parse_mode: 'HTML'
   });
@@ -188,9 +196,9 @@ bot.onText(/^\/(?:botinfo|info)(?:@\w+)?$/, async (msg) => {
 
 // أوامر خاصة بالأدمن
 bot.onText(/^\/cancel(?:@\w+)?$/, async (msg) => {
-  if (msg.chat?.type !== 'private' || msg.chat.id !== config.adminId) return;
-  if (state.waitingForReply) {
-    state.resetReplyState();
+  if (msg.chat?.type !== 'private' || !config.isAdmin(msg.chat.id)) return;
+  if (state.getReplyTarget(msg.chat.id)) {
+    state.clearReplyTarget(msg.chat.id);
     await safeSendMessage(msg.chat.id, config.messages.replyCancelled);
   } else {
     await safeSendMessage(msg.chat.id, 'لا يوجد وضع رد نشط حالياً.');
@@ -198,12 +206,12 @@ bot.onText(/^\/cancel(?:@\w+)?$/, async (msg) => {
 });
 
 bot.onText(/^\/stats(?:@\w+)?$/, async (msg) => {
-  if (msg.chat?.type !== 'private' || msg.chat.id !== config.adminId) return;
+  if (msg.chat?.type !== 'private' || !config.isAdmin(msg.chat.id)) return;
   await sendStatsMessage(msg.chat.id);
 });
 
 bot.onText(/^\/blocked(?:@\w+)?$/, async (msg) => {
-  if (msg.chat?.type !== 'private' || msg.chat.id !== config.adminId) return;
+  if (msg.chat?.type !== 'private' || !config.isAdmin(msg.chat.id)) return;
   await sendBlockedListMessage(msg.chat.id);
 });
 

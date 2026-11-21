@@ -12,21 +12,31 @@ function parsePositiveInt(value, fallback) {
 }
 
 const token = process.env.TELEGRAM_TOKEN?.trim();
-const adminIdValue = process.env.ADMIN_ID?.trim();
-const adminId = Number(adminIdValue);
+const rawAdminIds = [
+  process.env.ADMIN_ID?.trim(),
+  ...(process.env.ADMIN_IDS ? process.env.ADMIN_IDS.split(',').map((v) => v.trim()) : [])
+].filter(Boolean);
+
+const adminIds = [...new Set(rawAdminIds.map(Number))].filter(
+  (id) => Number.isSafeInteger(id) && id > 0
+);
 
 if (!token) {
   throw new Error('TELEGRAM_TOKEN غير مضبوط في ملف .env');
 }
 
-if (!adminIdValue || !Number.isSafeInteger(adminId) || adminId <= 0) {
-  throw new Error('ADMIN_ID يجب أن يكون رقماً صحيحاً');
+if (adminIds.length === 0) {
+  throw new Error('ADMIN_ID أو ADMIN_IDS يجب أن يحتوي على رقم صحيح موجب واحد على الأقل');
 }
+
+const adminIdSet = new Set(adminIds);
 
 module.exports = {
   // بيانات التكوين الأساسية
   token,
-  adminId,
+  adminId: adminIds[0],
+  adminIds,
+  isAdmin: (userId) => adminIdSet.has(Number(userId)),
   port: parsePositiveInt(process.env.PORT, 3000),
   version: packageJson.version || '1.2.0',
 
