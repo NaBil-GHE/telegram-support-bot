@@ -30,6 +30,7 @@ function createMessageHandler(ctx) {
     bot,
     config,
     userService,
+    settingsService,
     uiService,
     rateLimiter,
     stats,
@@ -98,8 +99,9 @@ function createMessageHandler(ctx) {
     }
 
     // 3) رسالة عادية من الأدمن خارج وضع الرد
+    const isAway = settingsService ? settingsService.isAwayMode() : false;
     await safeSendMessage(chatId, config.messages.adminWelcome, {
-      reply_markup: uiService.createUserManagementKeyboard()
+      reply_markup: uiService.createUserManagementKeyboard(isAway)
     });
   }
 
@@ -129,8 +131,11 @@ function createMessageHandler(ctx) {
     // تحديث ملف المستخدم وإحصائياته
     userService.upsertUserProfile(userInfo, { incrementMessages: true });
 
-    // إرسال تأكيد استلام الرسالة للمستخدم
-    await safeSendMessage(chatId, config.messages.messageSent);
+    // إرسال تأكيد الاستلام أو رسالة وضع الغياب للمستخدم
+    const ackMessage = settingsService?.isAwayMode()
+      ? settingsService.getAwayMessage()
+      : config.messages.messageSent;
+    await safeSendMessage(chatId, ackMessage);
 
     // تجهيز رسالة الأدمن مع الأزرار التفاعلية
     const adminMessage = formatters.formatAdminIncomingMessage(userInfo, text, isMedia);
@@ -206,9 +211,10 @@ function createMessageHandler(ctx) {
       }
 
       if (isAdmin && text === 'إدارة المستخدمين') {
+        const isAway = settingsService ? settingsService.isAwayMode() : false;
         await safeSendMessage(chatId, '<b>إدارة المستخدمين</b> 👥', {
           parse_mode: 'HTML',
-          reply_markup: uiService.createUserManagementKeyboard()
+          reply_markup: uiService.createUserManagementKeyboard(isAway)
         });
         return;
       }

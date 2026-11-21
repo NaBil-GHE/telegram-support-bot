@@ -16,10 +16,13 @@ function createAdminKeyboard(userId, username = null, isBlocked = false) {
     inline_keyboard: [
       [
         { text: '💬 رد عليه', callback_data: `reply_${userId}` },
-        blockToggleButton
+        { text: '⚡ رد سريع', callback_data: `quick_${userId}` }
       ],
       [
-        { text: 'ℹ️ معلومات المستخدم', callback_data: `info_${userId}` },
+        blockToggleButton,
+        { text: 'ℹ️ معلومات المستخدم', callback_data: `info_${userId}` }
+      ],
+      [
         { text: '👥 إدارة المستخدمين', callback_data: 'manage_users' }
       ]
     ]
@@ -82,18 +85,36 @@ function createAdminMenuKeyboard() {
 
 /**
  * إنشاء لوحة مفاتيح إدارة المستخدمين
+ * @param {boolean} [isAway=false]
  * @returns {Object}
  */
-function createUserManagementKeyboard() {
+function createUserManagementKeyboard(isAway = false) {
+  const awayLabel = isAway ? '☀️ إيقاف وضع الغياب (مفعّل)' : '🌙 تفعيل وضع الغياب';
   return {
     inline_keyboard: [
       [{ text: '🚫 عرض المستخدمين المحظورين', callback_data: 'list_blocked' }],
+      [{ text: awayLabel, callback_data: 'toggle_away' }],
       [
         { text: '📊 إحصائيات', callback_data: 'stats' },
         { text: '🔙 رجوع', callback_data: 'back' }
       ]
     ]
   };
+}
+
+/**
+ * إنشاء لوحة الردود الجاهزة لمستخدم محدد
+ * @param {number} userId
+ * @param {Array<{ id: string, title: string, text: string }>} quickReplies
+ * @returns {Object}
+ */
+function createQuickRepliesKeyboard(userId, quickReplies) {
+  const rows = quickReplies.slice(0, 12).map((tpl) => [
+    { text: `⚡ ${tpl.title}`, callback_data: `sendqr_${userId}_${tpl.id}` }
+  ]);
+
+  rows.push([{ text: '💬 كتابة رد مخصص', callback_data: `reply_${userId}` }]);
+  return { inline_keyboard: rows };
 }
 
 /**
@@ -120,5 +141,6 @@ module.exports = {
   createUserMenuKeyboard,
   createAdminMenuKeyboard,
   createUserManagementKeyboard,
+  createQuickRepliesKeyboard,
   createBlockedUsersKeyboard
 };

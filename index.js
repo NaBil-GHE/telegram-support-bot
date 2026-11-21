@@ -6,6 +6,7 @@ const TelegramBot = require('node-telegram-bot-api');
 const express = require('express');
 const config = require('./config');
 const { createUserService } = require('./services/userService');
+const { createSettingsService } = require('./services/settingsService');
 const uiService = require('./services/uiService');
 const formatters = require('./utils/formatters');
 const { createRateLimiter } = require('./utils/rateLimiter');
@@ -17,6 +18,9 @@ const bot = new TelegramBot(config.token, config.botOptions);
 const userService = createUserService({
   blockedUsersFile: config.blockedUsersFile,
   usersFile: config.usersFile
+});
+const settingsService = createSettingsService({
+  settingsFile: config.settingsFile
 });
 const rateLimiter = createRateLimiter(config.rateLimit);
 
@@ -126,6 +130,7 @@ const ctx = {
   bot,
   config,
   userService,
+  settingsService,
   uiService,
   rateLimiter,
   stats,
@@ -213,6 +218,88 @@ bot.onText(/^\/stats(?:@\w+)?$/, async (msg) => {
 bot.onText(/^\/blocked(?:@\w+)?$/, async (msg) => {
   if (msg.chat?.type !== 'private' || !config.isAdmin(msg.chat.id)) return;
   await sendBlockedListMessage(msg.chat.id);
+});
+
+// تفعيل/إيقاف وضع الغياب مع إمكانية تمرير رسالة مخصصة
+bot.onText(/^\/away(?:@\w+)?(?:\s+([\s\S]+))?$/, async (msg, match) => {
+  if (msg.chat?.type !== 'private' || !config.isAdmin(msg.chat.id)) return;
+  const arg = (match?.[1] || '').trim();
+
+  let result;
+  if (!arg) {
+    result = settingsService.toggleAwayMode();
+  } else if (/^(off|إيقاف|ايقاف)$/i.test(arg)) {
+    result = settingsService.setAwayMode(false);
+  } else if (/^(on|تفعيل)$/i.test(arg)) {
+    result = settingsService.setAwayMode(true);
+  } else {
+    result = settingsService.setAwayMode(true, arg);
+  }
+
+  const text = result.awayMode
+    ? `🌙 تم <b>تفعيل وضع الغياب</b>.\nالرسالة التلقائية:\n<i>${formatters.escapeHtml(result.awayMessage)}</i>`
+    : '☀️ تم <b>إيقاف وضع الغياب</b>.';
+  await safeSendMessage(msg.chat.id, text, { parse_mode: 'HTML' });
+});
+
+// عرض وإدارة قوالب الردود الجاهزة
+bot.onText(/^\/templates(?:@\w+)?$/, async (msg) => {
+  if (msg.chat?.type !== 'private' || !config.isAdmin(msg.chat.id)) return;
+  const templates = settingsService.getQuickReplies();
+  const list = templates.length
+    ? templates
+        .map(
+          (tpl) =>
+            `• <b>${formatters.escapeHtml(tpl.title)}</b> (<code>${formatters.escapeHtml(tpl.id)}</code>)\n  ${formatters.escapeHtml(tpl.text)}`
+        )
+        .join('\n\n')
+    : 'لا توجد قوالب حالياً.';
+
+  await safeSendMessage(
+    msg.chat.id,
+    `⚡ <b>قوالب الردود الجاهزة</b>\n\n${list}\n\n` +
+      `➕ لإضافة قالب: <code>/addtemplate العنوان | نص الرد</code>\n` +
+      `🗑 لحذف قالب: <code>/deltemplate معرف_القالب</code>`,
+    { parse_mode: 'HTML' }
+  );
+});
+
+bot.onText(/^\/addtemplate(?:@\w+)?\s+([\s\S]+)$/, async (msg, match) => {
+  if (msg.chat?.type !== 'private' || !config.isAdmin(msg.chat.id)) return;
+  const parts = (match?.[1] || '').split('|');
+  if (parts.length < 2) {
+    await safeSendMessage(
+      msg.chat.id,
+      'الصيغة الصحيحة: <code>/addtemplate العنوان | نص الرد</code>',
+      { parse_mode: 'HTML' }
+    );
+    return;
+  }
+
+  const title = parts[0].trim();
+  const text = parts.slice(1).join('|').trim();
+  const created = settingsService.addQuickReply(title, text);
+  if (!created) {
+    await safeSendMessage(msg.chat.id, 'تعذر إضافة القالب. تأكد من إدخال العنوان والنص.');
+    return;
+  }
+
+  await safeSendMessage(
+    msg.chat.id,
+    `✅ تم إضافة القالب «<b>${formatters.escapeHtml(created.title)}</b>» (<code>${formatters.escapeHtml(created.id)}</code>).`,
+    { parse_mode: 'HTML' }
+  );
+});
+
+bot.onText(/^\/deltemplate(?:@\w+)?\s+(\S+)$/, async (msg, match) => {
+  if (msg.chat?.type !== 'private' || !config.isAdmin(msg.chat.id)) return;
+  const id = (match?.[1] || '').trim();
+  const removed = settingsService.removeQuickReply(id);
+  await safeSendMessage(
+    msg.chat.id,
+    removed ? `🗑 تم حذف القالب (<code>${formatters.escapeHtml(id)}</code>).` : 'لم يتم العثور على قالب بهذا المعرّف.',
+    { parse_mode: 'HTML' }
+  );
 });
 
 // تسجيل معالجات الرسائل والأزرار

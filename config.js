@@ -57,6 +57,7 @@ module.exports = {
   // مسارات الملفات
   blockedUsersFile: path.join(__dirname, 'data', 'blockedUsers.json'),
   usersFile: path.join(__dirname, 'data', 'users.json'),
+  settingsFile: path.join(__dirname, 'data', 'settings.json'),
 
   // رسائل البوت
   messages: {

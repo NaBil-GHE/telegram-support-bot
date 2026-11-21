@@ -10,7 +10,9 @@ function createCallbackHandler(ctx) {
     bot,
     config,
     userService,
+    settingsService,
     uiService,
+    stats,
     state,
     safeSendMessage,
     safeAnswerCallbackQuery,
@@ -84,8 +86,40 @@ function createCallbackHandler(ctx) {
       return;
     }
 
+    // إرسال رد سريع جاهز لمستخدم محدد
+    const quickSendMatch = /^sendqr_(\d+)_([a-zA-Z0-9_-]+)$/.exec(action);
+    if (quickSendMatch && settingsService) {
+      const [, rawUserId, templateId] = quickSendMatch;
+      const numericUserId = userService.normalizeUserId(rawUserId);
+      const template = settingsService.getQuickReplyById(templateId);
+
+      if (numericUserId === null || !template) {
+        await safeAnswerCallbackQuery(queryId, {
+          text: 'القالب غير موجود أو المعرّف غير صالح',
+          show_alert: true
+        });
+        return;
+      }
+
+      try {
+        await bot.sendMessage(numericUserId, `${config.messages.adminPrefix}${template.text}`);
+        if (stats) stats.messagesSent += 1;
+        await safeSendMessage(
+          chatId,
+          `⚡ تم إرسال الرد الجاهز «<b>${formatters.escapeHtml(template.title)}</b>» إلى <code>${numericUserId}</code>.`,
+          { parse_mode: 'HTML' }
+        );
+        await safeAnswerCallbackQuery(queryId, { text: 'تم إرسال الرد الجاهز' });
+      } catch (error) {
+        console.error('خطأ في إرسال الرد الجاهز:', error.message);
+        await safeSendMessage(chatId, 'تعذر إرسال الرد الجاهز للمستخدم.');
+        await safeAnswerCallbackQuery(queryId, { text: 'فشل الإرسال', show_alert: true });
+      }
+      return;
+    }
+
     // أزرار مرتبطة بمستخدم محدد
-    const userActionMatch = /^(reply|block|unblock|info)_(\d+)$/.exec(action);
+    const userActionMatch = /^(reply|quick|block|unblock|info)_(\d+)$/.exec(action);
     if (userActionMatch) {
       const [, command, rawUserId] = userActionMatch;
       const numericUserId = userService.normalizeUserId(rawUserId);
@@ -114,6 +148,26 @@ function createCallbackHandler(ctx) {
           }
         );
         await safeAnswerCallbackQuery(queryId, { text: 'الرجاء كتابة ردك الآن' });
+        return;
+      }
+
+      if (command === 'quick' && settingsService) {
+        const templates = settingsService.getQuickReplies();
+        if (!templates.length) {
+          await safeSendMessage(chatId, 'لا توجد ردود جاهزة حالياً. أضف قالباً باستخدام /addtemplate.');
+          await safeAnswerCallbackQuery(queryId, { text: 'لا توجد قوالب' });
+          return;
+        }
+
+        await safeSendMessage(
+          chatId,
+          `⚡ <b>اختر رداً جاهزاً لإرساله إلى</b> <code>${numericUserId}</code>:`,
+          {
+            parse_mode: 'HTML',
+            reply_markup: uiService.createQuickRepliesKeyboard(numericUserId, templates)
+          }
+        );
+        await safeAnswerCallbackQuery(queryId, { text: 'اختر الرد الجاهز' });
         return;
       }
 
@@ -176,10 +230,26 @@ function createCallbackHandler(ctx) {
       return;
     }
 
+    if (action === 'toggle_away' && settingsService) {
+      const { awayMode, awayMessage } = settingsService.toggleAwayMode();
+      const statusText = awayMode
+        ? `🌙 تم <b>تفعيل وضع الغياب</b>.\nالرسالة التلقائية:\n<i>${formatters.escapeHtml(awayMessage)}</i>`
+        : '☀️ تم <b>إيقاف وضع الغياب</b>. البوت يعمل بالوضع الطبيعي الآن.';
+      await safeSendMessage(chatId, statusText, {
+        parse_mode: 'HTML',
+        reply_markup: uiService.createUserManagementKeyboard(awayMode)
+      });
+      await safeAnswerCallbackQuery(queryId, {
+        text: awayMode ? 'تم تفعيل وضع الغياب' : 'تم إيقاف وضع الغياب'
+      });
+      return;
+    }
+
     if (action === 'manage_users') {
+      const isAway = settingsService ? settingsService.isAwayMode() : false;
       await safeSendMessage(chatId, '<b>إدارة المستخدمين</b> 👥', {
         parse_mode: 'HTML',
-        reply_markup: uiService.createUserManagementKeyboard()
+        reply_markup: uiService.createUserManagementKeyboard(isAway)
       });
       await safeAnswerCallbackQuery(queryId, { text: 'إدارة المستخدمين' });
       return;
