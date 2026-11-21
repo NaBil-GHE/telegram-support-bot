@@ -7,7 +7,7 @@
  * @param {boolean} [isBlocked=false] هل المستخدم محظور حالياً
  * @returns {Object} كائن يمثل لوحة المفاتيح
  */
-function createAdminKeyboard(userId, username = null, isBlocked = false) {
+function createAdminKeyboard(userId, username = null, isBlocked = false, ticketId = null) {
   const blockToggleButton = isBlocked
     ? { text: '🔓 إلغاء الحظر', callback_data: `unblock_${userId}` }
     : { text: '🚫 حظر المستخدم', callback_data: `block_${userId}` };
@@ -21,12 +21,19 @@ function createAdminKeyboard(userId, username = null, isBlocked = false) {
       [
         blockToggleButton,
         { text: 'ℹ️ معلومات المستخدم', callback_data: `info_${userId}` }
-      ],
-      [
-        { text: '👥 إدارة المستخدمين', callback_data: 'manage_users' }
       ]
     ]
   };
+
+  if (ticketId) {
+    keyboard.inline_keyboard.push([
+      { text: `✅ إغلاق التذكرة #${ticketId}`, callback_data: `close_ticket_${ticketId}` }
+    ]);
+  }
+
+  keyboard.inline_keyboard.push([
+    { text: '👥 إدارة المستخدمين', callback_data: 'manage_users' }
+  ]);
 
   // إضافة زر "تواصل مباشر" إذا كان لدى المستخدم اسم مستخدم
   if (username && username !== 'غير متوفر') {
@@ -164,6 +171,22 @@ function createBroadcastConfirmKeyboard(recipientCount) {
   };
 }
 
+/**
+ * إنشاء أزرار تقييم الخدمة بعد إغلاق التذكرة (1 إلى 5 نجوم)
+ * @param {number} ticketId
+ * @returns {Object}
+ */
+function createRatingKeyboard(ticketId) {
+  return {
+    inline_keyboard: [
+      [1, 2, 3, 4, 5].map((score) => ({
+        text: `⭐ ${score}`,
+        callback_data: `rate_${ticketId}_${score}`
+      }))
+    ]
+  };
+}
+
 module.exports = {
   createAdminKeyboard,
   createCancelReplyKeyboard,
@@ -173,5 +196,6 @@ module.exports = {
   createQuickRepliesKeyboard,
   createFaqKeyboard,
   createBroadcastConfirmKeyboard,
+  createRatingKeyboard,
   createBlockedUsersKeyboard
 };

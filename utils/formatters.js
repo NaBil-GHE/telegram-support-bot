@@ -45,7 +45,7 @@ function formatUptime(startTime, now = new Date()) {
  */
 function formatHelpMessage(isAdmin = false) {
   const adminCommands = isAdmin
-    ? `\n\n🔐 <b>أوامر الإدارة</b>\n/stats - عرض إحصائيات البوت\n/blocked - عرض قائمة المحظورين\n/broadcast - إرسال بث جماعي للمستخدمين\n/away - تفعيل أو إيقاف وضع الغياب\n/templates - إدارة الردود الجاهزة\n/cancel - إلغاء وضع الرد الحالي\n\n💡 <i>تلميح: يمكنك أيضاً الرد مباشرة (Reply) على أي رسالة واردة من مستخدم لإرسال الرد إليه فوراً.</i>`
+    ? `\n\n🔐 <b>أوامر الإدارة</b>\n/stats - عرض إحصائيات البوت\n/tickets - عرض التذاكر المفتوحة\n/blocked - عرض قائمة المحظورين\n/broadcast - إرسال بث جماعي للمستخدمين\n/away - تفعيل أو إيقاف وضع الغياب\n/templates - إدارة الردود الجاهزة\n/cancel - إلغاء وضع الرد الحالي\n\n💡 <i>تلميح: يمكنك أيضاً الرد مباشرة (Reply) على أي رسالة واردة من مستخدم لإرسال الرد إليه فوراً.</i>`
     : '';
 
   return (
@@ -109,16 +109,28 @@ function formatBotInfoMessage(botInfo) {
  * @param {number} totalUsers
  * @returns {string}
  */
-function formatStatsMessage(stats, blockedCount = 0, totalUsers = 0) {
+function formatStatsMessage(stats, blockedCount = 0, totalUsers = 0, ticketMetrics = null) {
   const uptime = formatUptime(stats.startTime);
+
+  let ticketSection = '';
+  if (ticketMetrics) {
+    const ratingLine =
+      ticketMetrics.averageRating !== null
+        ? `\n⭐ متوسط التقييم: <b>${ticketMetrics.averageRating} / 5</b> (${ticketMetrics.ratingsCount} تقييم)`
+        : '';
+    ticketSection =
+      `\n🎫 التذاكر المفتوحة: <b>${ticketMetrics.open}</b> (المغلقة: ${ticketMetrics.closed})` +
+      ratingLine;
+  }
 
   return (
     `📊 <b>إحصائيات البوت</b>\n` +
     `📨 الرسائل المستلمة: <b>${stats.messagesReceived}</b>\n` +
     `📤 الرسائل المرسلة: <b>${stats.messagesSent}</b>\n` +
     `👥 إجمالي المستخدمين: <b>${totalUsers}</b>\n` +
-    `🚫 المستخدمون المحظورون: <b>${blockedCount}</b>\n` +
-    `⏱ وقت التشغيل: <b>${escapeHtml(uptime)}</b>`
+    `🚫 المستخدمون المحظورون: <b>${blockedCount}</b>` +
+    ticketSection +
+    `\n⏱ وقت التشغيل: <b>${escapeHtml(uptime)}</b>`
   );
 }
 
@@ -127,9 +139,10 @@ function formatStatsMessage(stats, blockedCount = 0, totalUsers = 0) {
  * @param {Object} userInfo
  * @param {string} text
  * @param {boolean} hasMedia
+ * @param {Object|null} [ticket]
  * @returns {string}
  */
-function formatAdminIncomingMessage(userInfo, text, hasMedia = false) {
+function formatAdminIncomingMessage(userInfo, text, hasMedia = false, ticket = null) {
   const trimmedText = (text || '').trim();
   let body;
 
@@ -141,10 +154,13 @@ function formatAdminIncomingMessage(userInfo, text, hasMedia = false) {
     body = '<i>📎 رسالة غير نصية مرفقة أدناه.</i>';
   }
 
+  const ticketLine = ticket ? `\n🎫 التذكرة: <b>#${escapeHtml(ticket.id)}</b>` : '';
+
   return (
     `📨 <b>رسالة جديدة من:</b> ${escapeHtml(userInfo.displayName)}\n` +
-    `🆔 <code>${escapeHtml(userInfo.id)}</code>\n\n` +
-    `<b>الرسالة:</b>\n${body}`
+    `🆔 <code>${escapeHtml(userInfo.id)}</code>` +
+    ticketLine +
+    `\n\n<b>الرسالة:</b>\n${body}`
   );
 }
 

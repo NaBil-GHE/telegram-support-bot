@@ -31,6 +31,7 @@ function createMessageHandler(ctx) {
     config,
     userService,
     settingsService,
+    ticketService,
     uiService,
     rateLimiter,
     stats,
@@ -132,14 +133,21 @@ function createMessageHandler(ctx) {
     // تحديث ملف المستخدم وإحصائياته
     userService.upsertUserProfile(userInfo, { incrementMessages: true });
 
+    // فتح تذكرة جديدة أو ربط الرسالة بالتذكرة المفتوحة الحالية
+    const ticketResult = ticketService ? ticketService.getOrCreateOpenTicket(userId) : null;
+    const ticket = ticketResult?.ticket || null;
+
     // إرسال تأكيد الاستلام أو رسالة وضع الغياب للمستخدم
-    const ackMessage = settingsService?.isAwayMode()
+    let ackMessage = settingsService?.isAwayMode()
       ? settingsService.getAwayMessage()
       : config.messages.messageSent;
+    if (ticketResult?.isNew && ticket) {
+      ackMessage = `🎫 تم فتح التذكرة #${ticket.id}\n${ackMessage}`;
+    }
     await safeSendMessage(chatId, ackMessage);
 
     // تجهيز رسالة الأدمن مع الأزرار التفاعلية
-    const adminMessage = formatters.formatAdminIncomingMessage(userInfo, text, isMedia);
+    const adminMessage = formatters.formatAdminIncomingMessage(userInfo, text, isMedia, ticket);
     const username = userInfo.username !== 'غير متوفر' ? userInfo.username : null;
     const isBlocked = userService.isUserBlocked(userId);
     const targetAdmins = config.adminIds?.length ? config.adminIds : [config.adminId];
@@ -148,7 +156,7 @@ function createMessageHandler(ctx) {
     for (const adminChatId of targetAdmins) {
       const sentHeader = await safeSendMessage(adminChatId, adminMessage, {
         parse_mode: 'HTML',
-        reply_markup: uiService.createAdminKeyboard(userId, username, isBlocked)
+        reply_markup: uiService.createAdminKeyboard(userId, username, isBlocked, ticket?.id || null)
       });
 
       if (sentHeader?.message_id) {

@@ -11,6 +11,7 @@ function createCallbackHandler(ctx) {
     config,
     userService,
     settingsService,
+    ticketService,
     broadcastService,
     uiService,
     stats,
@@ -33,10 +34,11 @@ function createCallbackHandler(ctx) {
     const profile = userService.getUserProfile(userId);
     const username = profile?.username && profile.username !== 'غير متوفر' ? profile.username : null;
     const isBlocked = userService.isUserBlocked(userId);
+    const openTicket = ticketService ? ticketService.getOpenTicketByUser(userId) : null;
 
     try {
       await bot.editMessageReplyMarkup(
-        uiService.createAdminKeyboard(userId, username, isBlocked),
+        uiService.createAdminKeyboard(userId, username, isBlocked, openTicket?.id || null),
         {
           chat_id: msg.chat.id,
           message_id: msg.message_id
@@ -87,6 +89,49 @@ function createCallbackHandler(ctx) {
       }
     }
 
+    const rateMatch = /^rate_(\d+)_([1-5])$/.exec(action || '');
+    if (rateMatch && ticketService) {
+      const ticketId = Number(rateMatch[1]);
+      const score = Number(rateMatch[2]);
+      const userId = callbackQuery.from?.id;
+      const result = ticketService.rateTicket(ticketId, userId, score);
+
+      if (!result.ok) {
+        const msgText =
+          result.reason === 'already_rated'
+            ? 'لقد قمت بتقييم هذه التذكرة مسبقاً، شكراً لك!'
+            : 'تعذر حفظ التقييم لهذه التذكرة.';
+        await safeAnswerCallbackQuery(queryId, { text: msgText, show_alert: true });
+        return;
+      }
+
+      await safeAnswerCallbackQuery(queryId, { text: `شكراً لتقييمك (${score}/5) ⭐` });
+      try {
+        await bot.editMessageReplyMarkup(
+          { inline_keyboard: [] },
+          { chat_id: chatId, message_id: callbackQuery.message.message_id }
+        );
+      } catch {
+        // تجاهل خطأ تعديل الأزرار
+      }
+      await safeSendMessage(
+        chatId,
+        `🙏 شكراً لك! تم تسجيل تقييمك للتذكرة <b>#${ticketId}</b>: ${'⭐'.repeat(score)} (${score}/5).`,
+        { parse_mode: 'HTML' }
+      );
+
+      // إشعار الأدمنز بالتقييم الجديد
+      const targetAdmins = config.adminIds?.length ? config.adminIds : [config.adminId];
+      for (const adminChatId of targetAdmins) {
+        await safeSendMessage(
+          adminChatId,
+          `⭐ تقييم جديد للتذكرة <b>#${ticketId}</b> من المستخدم <code>${userId}</code>: <b>${score}/5</b>`,
+          { parse_mode: 'HTML' }
+        );
+      }
+      return;
+    }
+
     await safeAnswerCallbackQuery(queryId);
   }
 
@@ -98,6 +143,38 @@ function createCallbackHandler(ctx) {
 
     if (!chatId) {
       await safeAnswerCallbackQuery(queryId);
+      return;
+    }
+
+    // إغلاق تذكرة مفتوحة وطلب تقييم من المستخدم
+    const closeTicketMatch = /^close_ticket_(\d+)$/.exec(action);
+    if (closeTicketMatch && ticketService) {
+      const ticketId = Number(closeTicketMatch[1]);
+      const closed = ticketService.closeTicket(ticketId, callbackQuery.from?.id || chatId);
+
+      if (!closed) {
+        await safeAnswerCallbackQuery(queryId, {
+          text: 'التذكرة مغلقة بالفعل أو غير موجودة',
+          show_alert: true
+        });
+        return;
+      }
+
+      await safeAnswerCallbackQuery(queryId, { text: `تم إغلاق التذكرة #${ticketId}` });
+      await safeSendMessage(
+        chatId,
+        `✅ تم إغلاق التذكرة <b>#${ticketId}</b> وإرسال طلب التقييم للمستخدم (<code>${closed.userId}</code>).`,
+        { parse_mode: 'HTML' }
+      );
+
+      await safeSendMessage(
+        closed.userId,
+        `✅ تم إغلاق تذكرتك رقم <b>#${ticketId}</b>.\nكيف تقيّم جودة الدعم الفني؟`,
+        {
+          parse_mode: 'HTML',
+          reply_markup: uiService.createRatingKeyboard(ticketId)
+        }
+      );
       return;
     }
 

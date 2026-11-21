@@ -7,6 +7,7 @@ const express = require('express');
 const config = require('./config');
 const { createUserService } = require('./services/userService');
 const { createSettingsService } = require('./services/settingsService');
+const { createTicketService } = require('./services/ticketService');
 const broadcastService = require('./services/broadcastService');
 const uiService = require('./services/uiService');
 const formatters = require('./utils/formatters');
@@ -22,6 +23,9 @@ const userService = createUserService({
 });
 const settingsService = createSettingsService({
   settingsFile: config.settingsFile
+});
+const ticketService = createTicketService({
+  ticketsFile: config.ticketsFile
 });
 const rateLimiter = createRateLimiter(config.rateLimit);
 
@@ -105,9 +109,10 @@ async function sendBotInfoMessage(chatId) {
 async function sendStatsMessage(chatId) {
   const blockedCount = userService.getBlockedUsers().length;
   const totalUsers = userService.getUsersCount();
+  const ticketMetrics = ticketService.getMetrics();
   await safeSendMessage(
     chatId,
-    formatters.formatStatsMessage(stats, blockedCount, totalUsers),
+    formatters.formatStatsMessage(stats, blockedCount, totalUsers, ticketMetrics),
     { parse_mode: 'HTML' }
   );
 }
@@ -155,6 +160,7 @@ const ctx = {
   config,
   userService,
   settingsService,
+  ticketService,
   broadcastService,
   uiService,
   rateLimiter,
@@ -280,6 +286,29 @@ bot.onText(/^\/cancel(?:@\w+)?$/, async (msg) => {
 bot.onText(/^\/stats(?:@\w+)?$/, async (msg) => {
   if (msg.chat?.type !== 'private' || !config.isAdmin(msg.chat.id)) return;
   await sendStatsMessage(msg.chat.id);
+});
+
+bot.onText(/^\/tickets(?:@\w+)?$/, async (msg) => {
+  if (msg.chat?.type !== 'private' || !config.isAdmin(msg.chat.id)) return;
+  const openTickets = ticketService.getOpenTickets();
+  if (!openTickets.length) {
+    await safeSendMessage(msg.chat.id, '🎉 لا توجد تذاكر مفتوحة حالياً.');
+    return;
+  }
+
+  const lines = openTickets.slice(0, 25).map((ticket) => {
+    const profile = userService.getUserProfile(ticket.userId);
+    const label = profile?.displayName
+      ? `${formatters.escapeHtml(profile.displayName)} (<code>${ticket.userId}</code>)`
+      : `<code>${ticket.userId}</code>`;
+    return `• <b>#${ticket.id}</b> — ${label}`;
+  });
+
+  await safeSendMessage(
+    msg.chat.id,
+    `🎫 <b>التذاكر المفتوحة (${openTickets.length})</b>\n\n${lines.join('\n')}`,
+    { parse_mode: 'HTML' }
+  );
 });
 
 bot.onText(/^\/blocked(?:@\w+)?$/, async (msg) => {
