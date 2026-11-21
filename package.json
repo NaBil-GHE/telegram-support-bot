@@ -1,11 +1,12 @@
 {
   "name": "telegram-admin-bot",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "description": "بوت تليجرام للتواصل بين المستخدمين والإدارة",
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
-    "dev": "nodemon index.js"
+    "dev": "nodemon index.js",
+    "test": "node --test"
   },
   "keywords": [
     "telegram",

@@ -1,9 +1,15 @@
 const path = require('path');
 const dotenv = require('dotenv');
+const packageJson = require('./package.json');
 
 // يدعم .env القياسي و.env.local المستخدم محلياً، مع أولوية للقيم المحلية.
 dotenv.config({ path: path.join(__dirname, '.env') });
 dotenv.config({ path: path.join(__dirname, '.env.local'), override: true });
+
+function parsePositiveInt(value, fallback) {
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
 
 const token = process.env.TELEGRAM_TOKEN?.trim();
 const adminIdValue = process.env.ADMIN_ID?.trim();
@@ -21,26 +27,38 @@ module.exports = {
   // بيانات التكوين الأساسية
   token,
   adminId,
-  
+  port: parsePositiveInt(process.env.PORT, 3000),
+  version: packageJson.version || '1.2.0',
+
   // إعدادات البوت
-  botOptions: { 
+  botOptions: {
     polling: true,
     request: {
       timeout: 30000
     }
   },
-  
+
+  // حدود معدل الرسائل للحماية من السبام
+  rateLimit: {
+    maxMessages: parsePositiveInt(process.env.RATE_LIMIT_MAX_MESSAGES, 5),
+    windowMs: parsePositiveInt(process.env.RATE_LIMIT_WINDOW_MS, 10000)
+  },
+
   // مسارات الملفات
   blockedUsersFile: path.join(__dirname, 'data', 'blockedUsers.json'),
-  
+  usersFile: path.join(__dirname, 'data', 'users.json'),
+
   // رسائل البوت
   messages: {
     welcome: 'مرحباً بك في بوت التواصل مع الأدمن. أرسل رسالتك وسنرد عليك في أقرب وقت.',
     messageSent: 'تم إرسال رسالتك إلى الأدمن، وسيتم الرد عليك قريباً.',
-    adminWelcome: 'مرحباً بك أيها الأدمن! استخدم الأزرار المرفقة مع رسائل المستخدمين للرد عليهم.',
+    adminWelcome: 'مرحباً بك أيها الأدمن! استخدم الأزرار المرفقة مع رسائل المستخدمين للرد عليهم أو قم بالرد المباشر (Reply) على أي رسالة.',
     replySent: 'تم إرسال ردك إلى المستخدم.',
+    replyCancelled: 'تم إلغاء وضع الرد.',
     userBlocked: 'تم حظر المستخدم بنجاح.',
-    replyPrompt: 'الرجاء كتابة ردك للمستخدم:',
-    adminPrefix: 'رسالة من الأدمن: ',
+    userUnblocked: 'تم إلغاء حظر المستخدم بنجاح.',
+    replyPrompt: 'الرجاء كتابة ردك للمستخدم (يمكنك إرسال نص أو صورة أو ملف):',
+    adminPrefix: 'رسالة من الأدمن:\n',
+    rateLimited: 'تم إرسال عدة رسائل بسرعة. الرجاء الانتظار قليلاً ثم المحاولة مرة أخرى.'
   }
 };

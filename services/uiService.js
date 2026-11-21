@@ -1,59 +1,58 @@
 // خدمات واجهة المستخدم (الأزرار والقوائم)
 
 /**
- * إنشاء لوحة المفاتيح الخاصة برسائل الأدمن
+ * إنشاء لوحة المفاتيح الخاصة برسائل المستخدمين الواردة للأدمن
  * @param {number} userId معرف المستخدم
- * @param {string} username اسم المستخدم إن وجد
+ * @param {string|null} [username] اسم المستخدم إن وجد
+ * @param {boolean} [isBlocked=false] هل المستخدم محظور حالياً
  * @returns {Object} كائن يمثل لوحة المفاتيح
  */
-function createAdminKeyboard(userId, username = null) {
-  // صف الأزرار الأساسية
+function createAdminKeyboard(userId, username = null, isBlocked = false) {
+  const blockToggleButton = isBlocked
+    ? { text: '🔓 إلغاء الحظر', callback_data: `unblock_${userId}` }
+    : { text: '🚫 حظر المستخدم', callback_data: `block_${userId}` };
+
   const keyboard = {
     inline_keyboard: [
       [
-        { text: 'رد عليه', callback_data: `reply_${userId}` },
-        { text: 'حظر المستخدم', callback_data: `block_${userId}` }
+        { text: '💬 رد عليه', callback_data: `reply_${userId}` },
+        blockToggleButton
       ],
       [
-        { text: 'معلومات المستخدم', callback_data: `info_${userId}` },
-        { text: 'إلغاء الحظر', callback_data: `unblock_${userId}` }
+        { text: 'ℹ️ معلومات المستخدم', callback_data: `info_${userId}` },
+        { text: '👥 إدارة المستخدمين', callback_data: 'manage_users' }
       ]
     ]
   };
-  
+
   // إضافة زر "تواصل مباشر" إذا كان لدى المستخدم اسم مستخدم
-  if (username) {
-    keyboard.inline_keyboard.push([
-      { text: 'تواصل مباشر', url: `https://t.me/${username.replace('@', '')}` }
-    ]);
+  if (username && username !== 'غير متوفر') {
+    const cleanUsername = username.replace(/^@/, '');
+    if (cleanUsername) {
+      keyboard.inline_keyboard.push([
+        { text: '✉️ تواصل مباشر', url: `https://t.me/${cleanUsername}` }
+      ]);
+    }
   }
-  
-  // إضافة صف إدارة المستخدمين
-  keyboard.inline_keyboard.push([
-    { text: 'إدارة المستخدمين', callback_data: `manage_users` }
-  ]);
-  
+
   return keyboard;
 }
 
 /**
- * إنشاء لوحة مفاتيح ترحيب للمستخدمين الجدد
- * @returns {Object} كائن يمثل لوحة المفاتيح
+ * إنشاء زر إلغاء وضع الرد للأدمن
+ * @returns {Object}
  */
-function createWelcomeKeyboard() {
+function createCancelReplyKeyboard() {
   return {
     inline_keyboard: [
-      [
-        { text: 'المساعدة', callback_data: 'help' },
-        { text: 'حول البوت', callback_data: 'about' }
-      ]
+      [{ text: '❌ إلغاء الرد', callback_data: 'cancel_reply' }]
     ]
   };
 }
 
 /**
- * إنشاء قائمة ثابتة للمستخدم تظهر أسفل خانة الكتابة.
- * @returns {Object} كائن لوحة المفاتيح
+ * إنشاء قائمة ثابتة للمستخدم تظهر أسفل خانة الكتابة
+ * @returns {Object}
  */
 function createUserMenuKeyboard() {
   return {
@@ -67,14 +66,14 @@ function createUserMenuKeyboard() {
 }
 
 /**
- * إنشاء قائمة ثابتة للأدمن تظهر أسفل خانة الكتابة.
- * @returns {Object} كائن لوحة المفاتيح
+ * إنشاء قائمة ثابتة للأدمن تظهر أسفل خانة الكتابة
+ * @returns {Object}
  */
 function createAdminMenuKeyboard() {
   return {
     keyboard: [
       [{ text: 'إدارة المستخدمين' }, { text: 'إحصائيات' }],
-      [{ text: 'معلومات البوت' }]
+      [{ text: 'معلومات البوت' }, { text: 'المساعدة' }]
     ],
     resize_keyboard: true,
     is_persistent: true
@@ -83,26 +82,43 @@ function createAdminMenuKeyboard() {
 
 /**
  * إنشاء لوحة مفاتيح إدارة المستخدمين
- * @returns {Object} كائن يمثل لوحة المفاتيح
+ * @returns {Object}
  */
 function createUserManagementKeyboard() {
   return {
     inline_keyboard: [
+      [{ text: '🚫 عرض المستخدمين المحظورين', callback_data: 'list_blocked' }],
       [
-        { text: 'عرض المستخدمين المحظورين', callback_data: 'list_blocked' }
-      ],
-      [
-        { text: 'إحصائيات', callback_data: 'stats' },
-        { text: 'رجوع', callback_data: 'back' }
+        { text: '📊 إحصائيات', callback_data: 'stats' },
+        { text: '🔙 رجوع', callback_data: 'back' }
       ]
     ]
   };
 }
 
+/**
+ * إنشاء لوحة مفاتيح لقائمة المحظورين مع أزرار سريعة لإلغاء الحظر
+ * @param {number[]} blockedUsers
+ * @param {(userId: number) => Object|null} [getUserProfile]
+ * @returns {Object}
+ */
+function createBlockedUsersKeyboard(blockedUsers, getUserProfile = () => null) {
+  const rows = blockedUsers.slice(0, 20).map((userId) => {
+    const profile = getUserProfile(userId);
+    const label = profile?.displayName ? `${profile.displayName} (${userId})` : String(userId);
+    return [{ text: `🔓 إلغاء حظر ${label}`, callback_data: `unblock_${userId}` }];
+  });
+
+  rows.push([{ text: '🔙 رجوع', callback_data: 'manage_users' }]);
+
+  return { inline_keyboard: rows };
+}
+
 module.exports = {
   createAdminKeyboard,
-  createWelcomeKeyboard,
+  createCancelReplyKeyboard,
   createUserMenuKeyboard,
   createAdminMenuKeyboard,
-  createUserManagementKeyboard
+  createUserManagementKeyboard,
+  createBlockedUsersKeyboard
 };

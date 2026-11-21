@@ -23,8 +23,10 @@ pids
 logs
 *.log
 
-# Blocked users data
+# Runtime user & blocked data
 blockedUsers.json
+data/*.json
+data/*.tmp
 
 # OS specific files
 .DS_Store

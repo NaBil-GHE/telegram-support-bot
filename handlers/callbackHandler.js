@@ -1,0 +1,225 @@
+// معالج نقرات الأزرار التفاعلية (Callback Queries)
+const formatters = require('../utils/formatters');
+
+/**
+ * إنشاء معالج نقرات الأزرار
+ * @param {Object} ctx سياق البوت المشترك
+ */
+function createCallbackHandler(ctx) {
+  const {
+    bot,
+    config,
+    userService,
+    uiService,
+    state,
+    safeSendMessage,
+    safeAnswerCallbackQuery,
+    sendStatsMessage,
+    sendBlockedListMessage
+  } = ctx;
+
+  async function refreshAdminMessageKeyboard(msg, userId) {
+    if (!msg?.chat?.id || !msg?.message_id) {
+      return;
+    }
+
+    const profile = userService.getUserProfile(userId);
+    const username = profile?.username && profile.username !== 'غير متوفر' ? profile.username : null;
+    const isBlocked = userService.isUserBlocked(userId);
+
+    try {
+      await bot.editMessageReplyMarkup(
+        uiService.createAdminKeyboard(userId, username, isBlocked),
+        {
+          chat_id: msg.chat.id,
+          message_id: msg.message_id
+        }
+      );
+    } catch {
+      // تجاهل أخطاء التعديل إذا كانت الرسالة قديمة أو الأزرار لم تتغير
+    }
+  }
+
+  async function handleUserCallback(callbackQuery) {
+    const queryId = callbackQuery.id;
+    const action = callbackQuery.data;
+    const chatId = callbackQuery.message?.chat?.id;
+
+    if (!chatId) {
+      await safeAnswerCallbackQuery(queryId);
+      return;
+    }
+
+    if (action === 'help') {
+      await safeAnswerCallbackQuery(queryId, { text: 'عرض المساعدة' });
+      await safeSendMessage(chatId, formatters.formatHelpMessage(false), {
+        parse_mode: 'HTML'
+      });
+      return;
+    }
+
+    if (action === 'about') {
+      await safeAnswerCallbackQuery(queryId, { text: 'حول البوت' });
+      await safeSendMessage(chatId, formatters.formatAboutMessage(config.version), {
+        parse_mode: 'HTML'
+      });
+      return;
+    }
+
+    await safeAnswerCallbackQuery(queryId);
+  }
+
+  async function handleAdminCallback(callbackQuery) {
+    const queryId = callbackQuery.id;
+    const action = callbackQuery.data || '';
+    const msg = callbackQuery.message;
+    const chatId = msg?.chat?.id;
+
+    if (!chatId) {
+      await safeAnswerCallbackQuery(queryId);
+      return;
+    }
+
+    // أزرار مرتبطة بمستخدم محدد
+    const userActionMatch = /^(reply|block|unblock|info)_(\d+)$/.exec(action);
+    if (userActionMatch) {
+      const [, command, rawUserId] = userActionMatch;
+      const numericUserId = userService.normalizeUserId(rawUserId);
+
+      if (numericUserId === null) {
+        await safeAnswerCallbackQuery(queryId, {
+          text: 'معرّف المستخدم غير صالح',
+          show_alert: true
+        });
+        return;
+      }
+
+      if (command === 'reply') {
+        state.waitingForReply = true;
+        state.replyToUserId = numericUserId;
+        const profile = userService.getUserProfile(numericUserId);
+        const label = profile?.displayName
+          ? `${formatters.escapeHtml(profile.displayName)} (<code>${numericUserId}</code>)`
+          : `<code>${numericUserId}</code>`;
+
+        await safeSendMessage(
+          chatId,
+          `${formatters.escapeHtml(config.messages.replyPrompt)}\nالمستلم: ${label}`,
+          {
+            parse_mode: 'HTML',
+            reply_markup: uiService.createCancelReplyKeyboard()
+          }
+        );
+        await safeAnswerCallbackQuery(queryId, { text: 'الرجاء كتابة ردك الآن' });
+        return;
+      }
+
+      if (command === 'block') {
+        if (numericUserId === config.adminId) {
+          await safeAnswerCallbackQuery(queryId, {
+            text: 'لا يمكنك حظر حساب الأدمن!',
+            show_alert: true
+          });
+          return;
+        }
+
+        userService.blockUser(numericUserId);
+        await refreshAdminMessageKeyboard(msg, numericUserId);
+        await safeSendMessage(chatId, `🚫 تم حظر المستخدم (<code>${numericUserId}</code>) بنجاح.`, {
+          parse_mode: 'HTML'
+        });
+        await safeAnswerCallbackQuery(queryId, { text: 'تم حظر المستخدم' });
+        return;
+      }
+
+      if (command === 'unblock') {
+        const result = userService.unblockUser(numericUserId);
+        if (result) {
+          await refreshAdminMessageKeyboard(msg, numericUserId);
+        }
+        const feedback = result
+          ? `🔓 تم إلغاء حظر المستخدم (<code>${numericUserId}</code>) بنجاح.`
+          : `المستخدم (<code>${numericUserId}</code>) غير محظور بالفعل.`;
+
+        await safeSendMessage(chatId, feedback, { parse_mode: 'HTML' });
+        await safeAnswerCallbackQuery(queryId, {
+          text: result ? 'تم إلغاء الحظر' : 'غير محظور'
+        });
+        return;
+      }
+
+      if (command === 'info') {
+        const profile = userService.getUserProfile(numericUserId);
+        const isBlocked = userService.isUserBlocked(numericUserId);
+        await safeSendMessage(
+          chatId,
+          formatters.formatUserInfoMessage(numericUserId, profile, isBlocked),
+          { parse_mode: 'HTML' }
+        );
+        await safeAnswerCallbackQuery(queryId, { text: 'تم عرض معلومات المستخدم' });
+        return;
+      }
+    }
+
+    // أزرار عامة للأدمن
+    if (action === 'cancel_reply') {
+      if (state.waitingForReply) {
+        state.resetReplyState();
+        await safeSendMessage(chatId, config.messages.replyCancelled);
+        await safeAnswerCallbackQuery(queryId, { text: 'تم إلغاء الرد' });
+      } else {
+        await safeAnswerCallbackQuery(queryId, { text: 'لا يوجد رد قيد الانتظار' });
+      }
+      return;
+    }
+
+    if (action === 'manage_users') {
+      await safeSendMessage(chatId, '<b>إدارة المستخدمين</b> 👥', {
+        parse_mode: 'HTML',
+        reply_markup: uiService.createUserManagementKeyboard()
+      });
+      await safeAnswerCallbackQuery(queryId, { text: 'إدارة المستخدمين' });
+      return;
+    }
+
+    if (action === 'list_blocked') {
+      await sendBlockedListMessage(chatId);
+      await safeAnswerCallbackQuery(queryId, { text: 'تم عرض قائمة المحظورين' });
+      return;
+    }
+
+    if (action === 'stats') {
+      await sendStatsMessage(chatId);
+      await safeAnswerCallbackQuery(queryId, { text: 'إحصائيات البوت' });
+      return;
+    }
+
+    if (action === 'back') {
+      await safeSendMessage(chatId, 'تم الرجوع للقائمة الرئيسية.', {
+        reply_markup: uiService.createAdminMenuKeyboard()
+      });
+      await safeAnswerCallbackQuery(queryId, { text: 'رجوع' });
+      return;
+    }
+
+    await safeAnswerCallbackQuery(queryId);
+  }
+
+  return async function onCallbackQuery(callbackQuery) {
+    try {
+      const senderId = callbackQuery?.from?.id;
+      if (senderId !== config.adminId) {
+        await handleUserCallback(callbackQuery);
+        return;
+      }
+
+      await handleAdminCallback(callbackQuery);
+    } catch (error) {
+      console.error('خطأ في معالجة نقرة الزر:', error.message);
+    }
+  };
+}
+
+module.exports = {
+  createCallbackHandler
+};
