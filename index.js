@@ -398,6 +398,41 @@ bot.onText(/^\/deltemplate(?:@\w+)?\s+(\S+)$/, async (msg, match) => {
   );
 });
 
+// إرسال نسخة احتياطية كاملة لبيانات البوت كملف JSON للأدمن
+bot.onText(/^\/backup(?:@\w+)?$/, async (msg) => {
+  if (msg.chat?.type !== 'private' || !config.isAdmin(msg.chat.id)) return;
+  try {
+    userService.saveAll();
+    const snapshot = {
+      exportedAt: new Date().toISOString(),
+      version: config.version,
+      blockedUsers: userService.getBlockedUsers(),
+      users: userService.getAllUsersSnapshot(),
+      settings: settingsService.getSnapshot(),
+      tickets: ticketService.getSnapshot()
+    };
+
+    const jsonBuffer = Buffer.from(JSON.stringify(snapshot, null, 2), 'utf8');
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    const filename = `bot-backup-${dateStamp}.json`;
+
+    await bot.sendDocument(
+      msg.chat.id,
+      jsonBuffer,
+      {
+        caption: `💾 نسخة احتياطية للبيانات (${dateStamp})\nالمستخدمون: ${userService.getUsersCount()} | المحظورون: ${snapshot.blockedUsers.length} | التذاكر: ${snapshot.tickets.tickets.length}`
+      },
+      {
+        filename,
+        contentType: 'application/json'
+      }
+    );
+  } catch (error) {
+    console.error('خطأ في إنشاء النسخة الاحتياطية:', error.message);
+    await safeSendMessage(msg.chat.id, 'تعذر إنشاء النسخة الاحتياطية حالياً.');
+  }
+});
+
 // تسجيل معالجات الرسائل والأزرار
 bot.on('message', createMessageHandler(ctx));
 bot.on('callback_query', createCallbackHandler(ctx));
@@ -414,23 +449,52 @@ bot.on('error', (error) => {
   console.error('خطأ عام في البوت:', error.message);
 });
 
-// خادم Express لفحص حالة الخدمة (Health Check)
+// خادم Express لفحص حالة الخدمة (Health Check) ودعم Webhook الاختياري
 const app = express();
+app.use(express.json({ limit: '2mb' }));
 
 app.get('/health', (req, res) => {
   res.status(200).json({
     status: 'ok',
     uptime: Math.floor(process.uptime()),
     bot: 'running',
+    mode: config.webhookUrl ? 'webhook' : 'polling',
     version: config.version
   });
 });
 
-const server = app.listen(config.port, '0.0.0.0', () => {
+if (config.webhookUrl) {
+  app.post(config.webhookPath, (req, res) => {
+    if (config.webhookSecretToken) {
+      const receivedToken = req.get('X-Telegram-Bot-Api-Secret-Token');
+      if (receivedToken !== config.webhookSecretToken) {
+        return res.status(401).json({ error: 'unauthorized' });
+      }
+    }
+
+    bot.processUpdate(req.body);
+    return res.sendStatus(200);
+  });
+}
+
+const server = app.listen(config.port, '0.0.0.0', async () => {
   console.log(`Health API running on port ${config.port}`);
+
+  if (config.webhookUrl) {
+    const fullWebhookUrl = `${config.webhookUrl}${config.webhookPath}`;
+    try {
+      const webhookOptions = config.webhookSecretToken
+        ? { secret_token: config.webhookSecretToken }
+        : {};
+      await bot.setWebHook(fullWebhookUrl, webhookOptions);
+      console.log(`تم تفعيل وضع Webhook على المسار: ${config.webhookPath}`);
+    } catch (error) {
+      console.error('خطأ في تفعيل Webhook:', error.message);
+    }
+  }
 });
 
-console.log(`تم تشغيل البوت بنجاح! (v${config.version})`);
+console.log(`تم تشغيل البوت بنجاح! (v${config.version} - ${config.webhookUrl ? 'webhook' : 'polling'})`);
 
 // الإغلاق الآمن للبوت والخادم عند تلقي إشارات الإيقاف
 let isShuttingDown = false;
@@ -443,7 +507,9 @@ async function gracefulShutdown(signal) {
 
   try {
     userService.saveAll();
-    await bot.stopPolling();
+    if (!config.webhookUrl) {
+      await bot.stopPolling();
+    }
   } catch (error) {
     console.error('خطأ أثناء إيقاف البوت:', error.message);
   }

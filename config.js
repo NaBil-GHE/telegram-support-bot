@@ -30,6 +30,9 @@ if (adminIds.length === 0) {
 }
 
 const adminIdSet = new Set(adminIds);
+const webhookUrl = process.env.WEBHOOK_URL?.trim().replace(/\/+$/, '') || null;
+const webhookPath = process.env.WEBHOOK_PATH?.trim() || '/telegram-webhook';
+const webhookSecretToken = process.env.WEBHOOK_SECRET_TOKEN?.trim() || null;
 
 module.exports = {
   // بيانات التكوين الأساسية
@@ -38,11 +41,16 @@ module.exports = {
   adminIds,
   isAdmin: (userId) => adminIdSet.has(Number(userId)),
   port: parsePositiveInt(process.env.PORT, 3000),
-  version: packageJson.version || '1.2.0',
+  version: packageJson.version || '1.3.0',
+
+  // إعدادات Webhook الاختيارية (إذا لم تُضبط يعمل البوت بوضع Polling)
+  webhookUrl,
+  webhookPath: webhookPath.startsWith('/') ? webhookPath : `/${webhookPath}`,
+  webhookSecretToken,
 
   // إعدادات البوت
   botOptions: {
-    polling: true,
+    polling: !webhookUrl,
     request: {
       timeout: 30000
     }
