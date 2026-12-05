@@ -2,6 +2,7 @@
  * بوت تليغرام للتواصل بين المستخدمين والإدارة
  * يسمح بإرسال الرسائل والوسائط، الرد المباشر، وإدارة المستخدمين
  */
+const crypto = require('crypto');
 const TelegramBot = require('node-telegram-bot-api');
 const express = require('express');
 const config = require('./config');
@@ -465,11 +466,24 @@ app.get('/health', (req, res) => {
 
 if (config.webhookUrl) {
   app.post(config.webhookPath, (req, res) => {
-    if (config.webhookSecretToken) {
-      const receivedToken = req.get('X-Telegram-Bot-Api-Secret-Token');
-      if (receivedToken !== config.webhookSecretToken) {
-        return res.status(401).json({ error: 'unauthorized' });
-      }
+    const receivedToken = req.get('X-Telegram-Bot-Api-Secret-Token') || '';
+    const expectedToken = config.webhookSecretToken || '';
+
+    if (!expectedToken) {
+      return res.status(401).json({ error: 'unauthorized' });
+    }
+
+    const expectedBuf = Buffer.from(expectedToken, 'utf8');
+    const receivedBuf = Buffer.from(receivedToken, 'utf8');
+    if (
+      receivedBuf.length !== expectedBuf.length ||
+      !crypto.timingSafeEqual(receivedBuf, expectedBuf)
+    ) {
+      return res.status(401).json({ error: 'unauthorized' });
+    }
+
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+      return res.status(400).json({ error: 'invalid_update' });
     }
 
     bot.processUpdate(req.body);

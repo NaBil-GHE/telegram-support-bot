@@ -34,6 +34,10 @@ const webhookUrl = process.env.WEBHOOK_URL?.trim().replace(/\/+$/, '') || null;
 const webhookPath = process.env.WEBHOOK_PATH?.trim() || '/telegram-webhook';
 const webhookSecretToken = process.env.WEBHOOK_SECRET_TOKEN?.trim() || null;
 
+if (webhookUrl && !webhookSecretToken) {
+  throw new Error('WEBHOOK_SECRET_TOKEN مطلوب عند تفعيل WEBHOOK_URL');
+}
+
 module.exports = {
   // بيانات التكوين الأساسية
   token,

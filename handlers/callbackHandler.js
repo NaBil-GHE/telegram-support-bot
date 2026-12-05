@@ -139,9 +139,10 @@ function createCallbackHandler(ctx) {
     const queryId = callbackQuery.id;
     const action = callbackQuery.data || '';
     const msg = callbackQuery.message;
-    const chatId = msg?.chat?.id;
+    const chat = msg?.chat;
+    const chatId = chat?.id;
 
-    if (!chatId) {
+    if (!chatId || chat?.type !== 'private' || !isAdminUser(chatId)) {
       await safeAnswerCallbackQuery(queryId);
       return;
     }
