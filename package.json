@@ -15,8 +15,16 @@
     "support",
     "communication"
   ],
-  "author": "",
+  "author": "Nabil Ghenissa",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/NaBil-GHE/telegram-support-bot.git"
+  },
+  "homepage": "https://github.com/NaBil-GHE/telegram-support-bot#readme",
+  "engines": {
+    "node": ">=18.0.0"
+  },
   "dependencies": {
     "dotenv": "^16.0.3",
     "express": "^5.2.1",

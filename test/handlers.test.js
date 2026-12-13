@@ -179,16 +179,24 @@ test('multi-admin fan-out and independent reply targets work cleanly', async () 
   }
 });
 
-test('admin callback supports reply + cancel and blocks self-blocking', async () => {
+test('admin callback supports reply + cancel, blocks self-blocking, and rejects non-private chats', async () => {
   const env = createTestContext();
   try {
     const onCallback = createCallbackHandler(env.ctx);
 
     await onCallback({
+      id: 'q0',
+      from: { id: 999 },
+      data: 'reply_500',
+      message: { chat: { id: -100123456, type: 'group' }, message_id: 9 }
+    });
+    assert.equal(env.ctx.state.getReplyTarget(999), null);
+
+    await onCallback({
       id: 'q1',
       from: { id: 999 },
       data: 'block_999',
-      message: { chat: { id: 999 }, message_id: 10 }
+      message: { chat: { id: 999, type: 'private' }, message_id: 10 }
     });
     assert.equal(env.ctx.userService.isUserBlocked(999), false);
 
@@ -196,7 +204,7 @@ test('admin callback supports reply + cancel and blocks self-blocking', async ()
       id: 'q2',
       from: { id: 999 },
       data: 'reply_500',
-      message: { chat: { id: 999 }, message_id: 11 }
+      message: { chat: { id: 999, type: 'private' }, message_id: 11 }
     });
     assert.equal(env.ctx.state.getReplyTarget(999), 500);
 
@@ -204,7 +212,7 @@ test('admin callback supports reply + cancel and blocks self-blocking', async ()
       id: 'q3',
       from: { id: 999 },
       data: 'cancel_reply',
-      message: { chat: { id: 999 }, message_id: 12 }
+      message: { chat: { id: 999, type: 'private' }, message_id: 12 }
     });
     assert.equal(env.ctx.state.getReplyTarget(999), null);
   } finally {

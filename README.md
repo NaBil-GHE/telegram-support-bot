@@ -1,5 +1,8 @@
 # بوت تليغرام للتواصل بين المستخدمين والإدارة
 
+[![CI](https://github.com/NaBil-GHE/telegram-support-bot/actions/workflows/ci.yml/badge.svg)](https://github.com/NaBil-GHE/telegram-support-bot/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 بوت تليغرام متكامل للدعم الفني والتواصل بين المستخدمين وفريق الإدارة، مبني بهيكلة نظيفة بدون تبعيات خارجية إضافية، مع دعم التذاكر، التقييمات، البث الجماعي، الردود الجاهزة، تعدد الأدمنز، والنسخ الاحتياطي.
 
 ## المميزات
